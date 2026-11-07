@@ -9,7 +9,9 @@
     <link
         href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=DM+Sans:wght@300;400;500;600&display=swap"
         rel="stylesheet">
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.css" />
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='map-upgrades.css') }}">
 </head>
@@ -68,7 +70,7 @@
             <div class="search-card">
                 <div class="search-row">
                     <div class="field field--main">
-                        <label>
+                        <label for="place">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                 stroke-width="2">
                                 <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
@@ -76,8 +78,10 @@
                             </svg>
                             Location
                         </label>
-                        <input type="text" id="place" placeholder="City, neighborhood, landmark…" autocomplete="off">
-                        <div id="suggestions"></div>
+                        <div class="autocomplete-wrap">
+                            <input type="text" id="place" placeholder="City, neighborhood, landmark…" autocomplete="off">
+                            <div id="suggestions"></div>
+                        </div>
                     </div>
                     <div class="field field--category">
                         <label>
@@ -146,7 +150,7 @@
         <section class="workspace">
             <div class="map-pane">
                 <div id="map"></div>
-                <div class="map-badge">© OpenStreetMap</div>
+                <div class="map-badge"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></div>
             </div>
             <div class="results-pane" id="results-pane">
                 <div class="results-head" id="results-header">
@@ -176,6 +180,7 @@
     </div>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.min.js"></script>
     <script src="{{ url_for('static', filename='script.js') }}"></script>
 </body>
 

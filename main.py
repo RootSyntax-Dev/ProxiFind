@@ -11,20 +11,26 @@ from geopy.geocoders import Nominatim
 
 log = logging.getLogger(__name__)
 
-# ── API endpoints ──
+# ── API endpoints & Configuration ──
+USER_AGENT    = "ProxiFind/4.0 (https://github.com/RootSyntax-Dev/ProxiFind)"
 PHOTON_URL    = "https://photon.komoot.io/api/"
-OVERPASS_URL  = "https://overpass-api.de/api/interpreter"
-TIMEOUT_FAST  = 6
-TIMEOUT_SLOW  = 22
 
-# ── Amenity config ──
-AMENITY_FILTER = '["amenity"~"restaurant|hospital|atm|school|gym|pharmacy|bank|cafe"]'
-CATEGORY_MAP   = {
-    "restaurant": "restaurant", "hospital": "hospital",
-    "atm":        "atm",        "gym":      "gym",
-    "pharmacy":   "pharmacy",   "school":   "school",
-    "cafe":       "cafe",       "bank":     "bank",
-}
+# Multi-mirror Overpass servers with failover
+OVERPASS_ENDPOINTS = [
+    "https://overpass-api.de/api/interpreter",
+    "https://lz4.overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.openstreetmap.fr/api/interpreter",
+]
+
+TIMEOUT_FAST        = 6   # seconds for geocoding / autocomplete
+TIMEOUT_PER_SERVER  = 12  # seconds per Overpass mirror attempt
+
+
+class OverpassAPIError(Exception):
+    """Raised when all Overpass API mirrors fail or timeout."""
+    pass
+
 
 # ── OSM value → readable label ──
 OSM_LABELS = {
@@ -33,9 +39,12 @@ OSM_LABELS = {
     "state": "State",   "county": "District",
     "road":  "Road",    "street": "Street",
     "restaurant": "Restaurant", "hospital": "Hospital",
+    "clinic": "Clinic", "doctors": "Clinic",
     "cafe": "Café",    "bank": "Bank",
     "pharmacy": "Pharmacy",     "school": "School",
+    "college": "College",       "university": "University",
     "atm": "ATM",      "gym": "Gym",
+    "fitness_centre": "Fitness Centre", "sports_centre": "Sports Complex",
 }
 
 
@@ -75,7 +84,7 @@ def _photon_suggest(query: str, limit: int) -> list:
             PHOTON_URL,
             params={"q": query, "limit": limit, "lang": "en"},
             timeout=TIMEOUT_FAST,
-            headers={"User-Agent": "ProxiFind/4.0"},
+            headers={"User-Agent": USER_AGENT},
         )
         resp.raise_for_status()
         features = resp.json().get("features", [])
@@ -126,7 +135,7 @@ def _nominatim_suggest(query: str, limit: int) -> list:
                 "accept-language": "en",
             },
             timeout=TIMEOUT_FAST,
-            headers={"User-Agent": "ProxiFind/4.0"},
+            headers={"User-Agent": USER_AGENT},
         )
         resp.raise_for_status()
 
@@ -176,7 +185,7 @@ def get_coordinates(place_name: str):
             PHOTON_URL,
             params={"q": query, "limit": 1, "lang": "en"},
             timeout=TIMEOUT_FAST,
-            headers={"User-Agent": "ProxiFind/4.0"},
+            headers={"User-Agent": USER_AGENT},
         ).json()
         features = res.get("features", [])
         if features:
@@ -188,7 +197,7 @@ def get_coordinates(place_name: str):
 
     # Fallback — geopy Nominatim
     try:
-        geo      = Nominatim(user_agent="proxifind_v4")
+        geo      = Nominatim(user_agent=USER_AGENT)
         location = geo.geocode(query, timeout=10)
         if location:
             log.info("Nominatim resolved '%s' → %s, %s", query,
@@ -201,66 +210,182 @@ def get_coordinates(place_name: str):
 
 
 # ════════════════════════════════════════
-#  PLACE FETCHING  (Overpass API)
+#  PLACE FETCHING  (Overpass API with Failover)
 # ════════════════════════════════════════
+
+def _normalize_place_type(tags: dict) -> str:
+    """Map OSM tags to frontend category keys."""
+    amenity = tags.get("amenity", "")
+    leisure = tags.get("leisure", "")
+
+    if amenity in ("restaurant", "fast_food", "food_court"):
+        return "restaurant"
+    if amenity == "cafe":
+        return "cafe"
+    if amenity in ("hospital", "clinic", "doctors", "health_post"):
+        return "hospital"
+    if amenity == "atm" or tags.get("atm") == "yes":
+        return "atm"
+    if amenity == "bank":
+        return "bank"
+    if amenity == "pharmacy" or tags.get("healthcare") == "pharmacy":
+        return "pharmacy"
+    if amenity in ("school", "college", "university", "kindergarten"):
+        return "school"
+    if leisure in ("fitness_centre", "sports_centre", "fitness_station") or amenity == "gym":
+        return "gym"
+
+    return amenity or leisure or "point"
+
+
+def _build_overpass_query(lat: float, lon: float, radius: int, category: str, timeout: int = 12) -> str:
+    """Build optimized Overpass QL query covering nodes, ways, and relations."""
+    cat = (category or "All").lower().strip()
+
+    if cat == "restaurant":
+        selectors = f"""
+          node(around:{radius},{lat},{lon})["amenity"~"restaurant|fast_food|food_court"];
+          way(around:{radius},{lat},{lon})["amenity"~"restaurant|fast_food|food_court"];
+          relation(around:{radius},{lat},{lon})["amenity"~"restaurant|fast_food|food_court"];
+        """
+    elif cat == "hospital":
+        selectors = f"""
+          node(around:{radius},{lat},{lon})["amenity"~"hospital|clinic|doctors|health_post"];
+          way(around:{radius},{lat},{lon})["amenity"~"hospital|clinic|doctors|health_post"];
+          relation(around:{radius},{lat},{lon})["amenity"~"hospital|clinic|doctors|health_post"];
+        """
+    elif cat == "atm":
+        selectors = f"""
+          node(around:{radius},{lat},{lon})["amenity"="atm"];
+          way(around:{radius},{lat},{lon})["amenity"="atm"];
+          node(around:{radius},{lat},{lon})["atm"="yes"];
+          way(around:{radius},{lat},{lon})["atm"="yes"];
+        """
+    elif cat == "bank":
+        selectors = f"""
+          node(around:{radius},{lat},{lon})["amenity"="bank"];
+          way(around:{radius},{lat},{lon})["amenity"="bank"];
+          relation(around:{radius},{lat},{lon})["amenity"="bank"];
+        """
+    elif cat == "pharmacy":
+        selectors = f"""
+          node(around:{radius},{lat},{lon})["amenity"="pharmacy"];
+          way(around:{radius},{lat},{lon})["amenity"="pharmacy"];
+          node(around:{radius},{lat},{lon})["healthcare"="pharmacy"];
+          way(around:{radius},{lat},{lon})["healthcare"="pharmacy"];
+        """
+    elif cat == "school":
+        selectors = f"""
+          node(around:{radius},{lat},{lon})["amenity"~"school|college|university|kindergarten"];
+          way(around:{radius},{lat},{lon})["amenity"~"school|college|university|kindergarten"];
+          relation(around:{radius},{lat},{lon})["amenity"~"school|college|university|kindergarten"];
+        """
+    elif cat == "gym":
+        selectors = f"""
+          node(around:{radius},{lat},{lon})["leisure"~"fitness_centre|sports_centre|fitness_station"];
+          way(around:{radius},{lat},{lon})["leisure"~"fitness_centre|sports_centre|fitness_station"];
+          relation(around:{radius},{lat},{lon})["leisure"~"fitness_centre|sports_centre|fitness_station"];
+          node(around:{radius},{lat},{lon})["amenity"="gym"];
+          way(around:{radius},{lat},{lon})["amenity"="gym"];
+        """
+    elif cat == "cafe":
+        selectors = f"""
+          node(around:{radius},{lat},{lon})["amenity"="cafe"];
+          way(around:{radius},{lat},{lon})["amenity"="cafe"];
+          relation(around:{radius},{lat},{lon})["amenity"="cafe"];
+        """
+    else:  # "All" or unrecognized category
+        selectors = f"""
+          node(around:{radius},{lat},{lon})["amenity"~"restaurant|cafe|fast_food|food_court|hospital|clinic|doctors|health_post|atm|bank|pharmacy|school|college|university"];
+          way(around:{radius},{lat},{lon})["amenity"~"restaurant|cafe|fast_food|food_court|hospital|clinic|doctors|health_post|atm|bank|pharmacy|school|college|university"];
+          relation(around:{radius},{lat},{lon})["amenity"~"restaurant|cafe|fast_food|food_court|hospital|clinic|doctors|health_post|atm|bank|pharmacy|school|college|university"];
+          node(around:{radius},{lat},{lon})["leisure"~"fitness_centre|sports_centre|fitness_station"];
+          way(around:{radius},{lat},{lon})["leisure"~"fitness_centre|sports_centre|fitness_station"];
+          relation(around:{radius},{lat},{lon})["leisure"~"fitness_centre|sports_centre|fitness_station"];
+          node(around:{radius},{lat},{lon})["atm"="yes"];
+          way(around:{radius},{lat},{lon})["atm"="yes"];
+          node(around:{radius},{lat},{lon})["healthcare"="pharmacy"];
+          way(around:{radius},{lat},{lon})["healthcare"="pharmacy"];
+        """
+
+    return f"""[out:json][timeout:{timeout}];
+(
+{selectors}
+);
+out center;
+"""
+
 
 def get_nearby_places_api(lat: float, lon: float, radius: int,
                           category: str = "All") -> list:
-    """Fetch nearby amenities via Overpass. Returns [] on any failure."""
-    tag_filter = (
-        f'["amenity"="{CATEGORY_MAP[category]}"]'
-        if category != "All" and category in CATEGORY_MAP
-        else AMENITY_FILTER
-    )
-
-    query = f"""
-    [out:json][timeout:{TIMEOUT_SLOW}];
-    (
-      node(around:{radius},{lat},{lon}){tag_filter};
-      way(around:{radius},{lat},{lon}){tag_filter};
-    );
-    out center;
     """
+    Fetch nearby amenities via Overpass API with multi-mirror fallback.
+    Returns list of places or raises OverpassAPIError if all mirrors fail.
+    """
+    query = _build_overpass_query(lat, lon, radius, category, timeout=TIMEOUT_PER_SERVER)
+    headers = {"User-Agent": USER_AGENT}
 
-    try:
-        resp = requests.get(
-            OVERPASS_URL,
-            params={"data": query},
-            timeout=TIMEOUT_SLOW + 5,
-            headers={"User-Agent": "ProxiFind/4.0"},
-        )
-        resp.raise_for_status()
-        data = resp.json()
+    last_error = None
 
-        places = []
-        for el in data.get("elements", []):
-            tags  = el.get("tags", {})
-            name  = tags.get("name", "").strip() or "Unnamed Facility"
-            p_lat = el.get("lat") or el.get("center", {}).get("lat")
-            p_lon = el.get("lon") or el.get("center", {}).get("lon")
+    for endpoint in OVERPASS_ENDPOINTS:
+        try:
+            log.info("Querying Overpass mirror '%s' (r=%dm, cat=%s)", endpoint, radius, category)
+            resp = requests.post(
+                endpoint,
+                data={"data": query},
+                timeout=TIMEOUT_PER_SERVER + 3,
+                headers=headers,
+            )
 
-            if p_lat is None or p_lon is None:
-                continue
+            if resp.status_code == 200:
+                data = resp.json()
+                places = []
+                seen_ids = set()
 
-            places.append({
-                "name": name,
-                "lat":  float(p_lat),
-                "lon":  float(p_lon),
-                "type": tags.get("amenity", "point"),
-            })
+                for el in data.get("elements", []):
+                    el_id = f"{el.get('type')}_{el.get('id')}"
+                    if el_id in seen_ids:
+                        continue
+                    seen_ids.add(el_id)
 
-        log.info("Overpass returned %d elements for r=%dm at (%s,%s)",
-                 len(places), radius, lat, lon)
-        return places
+                    tags  = el.get("tags", {})
+                    name  = tags.get("name", "").strip() or "Unnamed Facility"
+                    p_lat = el["lat"] if "lat" in el else el.get("center", {}).get("lat")
+                    p_lon = el["lon"] if "lon" in el else el.get("center", {}).get("lon")
 
-    except requests.exceptions.Timeout:
-        log.error("Overpass API timed out (r=%dm)", radius)
-    except requests.exceptions.RequestException as exc:
-        log.error("Overpass request error: %s", exc)
-    except Exception as exc:
-        log.exception("Unexpected Overpass error: %s", exc)
+                    if p_lat is None or p_lon is None:
+                        continue
 
-    return []
+                    places.append({
+                        "id":   el_id,
+                        "name": name,
+                        "lat":  float(p_lat),
+                        "lon":  float(p_lon),
+                        "type": _normalize_place_type(tags),
+                    })
+
+                log.info("Overpass mirror '%s' succeeded: %d places returned", endpoint, len(places))
+                return places
+
+            elif resp.status_code == 429:
+                log.warning("Overpass mirror '%s' rate limited (HTTP 429), trying next...", endpoint)
+                last_error = f"Rate limited on {endpoint}"
+            else:
+                log.warning("Overpass mirror '%s' returned HTTP %s, trying next...", endpoint, resp.status_code)
+                last_error = f"HTTP {resp.status_code} on {endpoint}"
+
+        except requests.exceptions.Timeout:
+            log.warning("Overpass mirror '%s' timed out after %ds, trying next...", endpoint, TIMEOUT_PER_SERVER)
+            last_error = f"Timeout on {endpoint}"
+        except requests.exceptions.RequestException as exc:
+            log.warning("Overpass mirror '%s' network error: %s, trying next...", endpoint, exc)
+            last_error = str(exc)
+        except Exception as exc:
+            log.warning("Unexpected error querying Overpass mirror '%s': %s", endpoint, exc)
+            last_error = str(exc)
+
+    log.error("All Overpass mirrors failed. Last error: %s", last_error)
+    raise OverpassAPIError("Location service is currently experiencing high load. Please try again shortly.")
 
 
 # ════════════════════════════════════════
@@ -277,7 +402,8 @@ def calculate_distance(lat1: float, lon1: float,
     dlam = math.radians(lon2 - lon1)
     a    = (math.sin(dphi / 2) ** 2
             + math.cos(phi1) * math.cos(phi2) * math.sin(dlam / 2) ** 2)
-    return round(R * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a)), 2)
+    a    = min(1.0, max(0.0, a))
+    return round(R * 2 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a)), 2)
 
 
 def _r3(v: float) -> float:

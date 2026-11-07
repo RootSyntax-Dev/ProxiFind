@@ -5,9 +5,13 @@
 
 /* ── State ── */
 let map, tileLayer, userCircle, centerMarker;
-let markers        = [];
-let activeCardEl   = null;
-let activeMarkerEl = null;
+let markers              = [];
+let activeCardEl         = null;
+let activeMarkerEl       = null;
+let currentOrigin        = null;  // { lat, lon } set after successful search
+let activeRoutingControl = null;  // Leaflet Routing Machine instance
+let activeRouteLine      = null;  // Fallback polyline route
+let isUsingFallbackTiles = false; // Persistent fallback indicator
 
 /*
   FIX #1: selectedCoords is now properly managed.
@@ -30,14 +34,49 @@ const CATEGORY = {
 };
 
 const TILES = {
-    light: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    dark:  'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    light:    'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+    dark:     'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    fallback: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
 };
 
 
 /* ════════════════════════════════════════
-   MAP INITIALISATION
+   MAP INITIALISATION & RESILIENCE
 ════════════════════════════════════════ */
+
+function createTileLayer(theme) {
+    if (isUsingFallbackTiles) {
+        return L.tileLayer(TILES.fallback, {
+            maxZoom: 19,
+            attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>',
+        });
+    }
+
+    const url = TILES[theme] || TILES.light;
+    const layer = L.tileLayer(url, {
+        subdomains: 'abcd',
+        maxZoom: 19,
+        crossOrigin: true,
+        attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>',
+    });
+
+    layer.on('tileerror', () => {
+        if (!isUsingFallbackTiles) {
+            isUsingFallbackTiles = true;
+            console.warn('Carto tile error / API key requirement detected, switching to OpenStreetMap fallback tiles.');
+            showToast('Map provider switched to OpenStreetMap fallback.', 'info');
+            if (map && map.hasLayer(layer)) {
+                map.removeLayer(layer);
+                tileLayer = L.tileLayer(TILES.fallback, {
+                    maxZoom: 19,
+                    attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>',
+                }).addTo(map);
+            }
+        }
+    });
+
+    return layer;
+}
 
 function initMap() {
     map = L.map('map', {
@@ -48,20 +87,32 @@ function initMap() {
         wheelPxPerZoomLevel: 80,
     }).setView([20.5937, 78.9629], 5);
 
-    tileLayer = L.tileLayer(TILES[getTheme()], { maxZoom: 19 }).addTo(map);
+    tileLayer = createTileLayer(getTheme()).addTo(map);
 
     L.control.zoom({ position: 'bottomright' }).addTo(map);
     L.control.attribution({ position: 'bottomleft', prefix: false })
-        .addAttribution('© <a href="https://openstreetmap.org">OSM</a> · © <a href="https://carto.com">CARTO</a>')
+        .addAttribution('© <a href="https://openstreetmap.org" target="_blank">OSM</a> · © <a href="https://carto.com" target="_blank">CARTO</a>')
         .addTo(map);
     L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
 
     addMapToolbar();
+
+    /* Automatically invalidate map size on container resize */
+    const mapEl = document.getElementById('map');
+    if (window.ResizeObserver && mapEl) {
+        const ro = new ResizeObserver(() => {
+            if (map) map.invalidateSize();
+        });
+        ro.observe(mapEl);
+    }
+    window.addEventListener('resize', () => {
+        if (map) map.invalidateSize();
+    }, { passive: true });
 }
 
 function refreshTiles() {
     if (tileLayer) map.removeLayer(tileLayer);
-    tileLayer = L.tileLayer(TILES[getTheme()], { maxZoom: 19 }).addTo(map);
+    tileLayer = createTileLayer(getTheme()).addTo(map);
 }
 
 function addMapToolbar() {
@@ -76,9 +127,20 @@ function addMapToolbar() {
                         <line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
                     </svg>
                 </button>
+                <button class="map-tb-btn" id="tb-recenter" title="Recenter to search origin">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="8"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/>
+                        <line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/>
+                    </svg>
+                </button>
                 <button class="map-tb-btn" id="tb-gps" title="Use my location">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+                    </svg>
+                </button>
+                <button class="map-tb-btn" id="tb-clear-route" title="Clear route" style="display:none;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
                     </svg>
                 </button>
             `;
@@ -89,7 +151,9 @@ function addMapToolbar() {
     new Toolbar().addTo(map);
     setTimeout(() => {
         document.getElementById('tb-fit')?.addEventListener('click', fitAllMarkers);
+        document.getElementById('tb-recenter')?.addEventListener('click', recenterMap);
         document.getElementById('tb-gps')?.addEventListener('click', getLocation);
+        document.getElementById('tb-clear-route')?.addEventListener('click', clearRoute);
     }, 100);
 }
 
@@ -152,14 +216,15 @@ async function search(externalPayload = null) {
         const data = await res.json();
         if (!res.ok || data.error) throw new Error(data.error || 'Search failed.');
 
-        /* Clear stored coords after successful use */
-        selectedCoords = null;
+        /* Preserve resolved coordinates for subsequent category & radius changes */
+        selectedCoords = { lat: data.lat, lon: data.lon };
+        currentOrigin  = { lat: data.lat, lon: data.lon };
 
         renderResults(data);
 
     } catch (err) {
         showToast(err.message || 'Something went wrong. Please try again.', 'error');
-        setResultsEmpty('Search failed. Check your location and try again.');
+        setResultsEmpty(err.message || 'Search failed. Check your location and try again.', true);
     } finally {
         showLoader(false);
     }
@@ -167,18 +232,19 @@ async function search(externalPayload = null) {
 
 
 /* ════════════════════════════════════════
-   AUTOCOMPLETE  (FIX #3, #4, #5, #6)
+   AUTOCOMPLETE & FILTER INTERACTION
 ════════════════════════════════════════ */
 
 let _debounceTimer = null;
 
 document.addEventListener('DOMContentLoaded', () => {
-    const input = document.getElementById('place');
+    const input    = document.getElementById('place');
+    const category = document.getElementById('category');
 
     input.addEventListener('input', function () {
         const q = this.value.trim();
 
-        /* Reset stored coords when user types manually */
+        /* Reset stored coords only when user types manually */
         selectedCoords = null;
 
         clearTimeout(_debounceTimer);
@@ -194,15 +260,36 @@ document.addEventListener('DOMContentLoaded', () => {
         _debounceTimer = setTimeout(() => fetchSuggestions(q), 350);
     });
 
-    /* FIX #5: Enter key checks selectedCoords first */
+    /* Keyboard navigation: Enter, Escape, Tab, Arrows */
     input.addEventListener('keydown', e => {
-        if (e.key === 'Enter') { e.preventDefault(); search(); }
-        if (e.key === 'Escape') hideSuggestions();
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            const active = document.querySelector('.suggestion-item--active');
+            if (active) {
+                selectSuggestion(
+                    active.dataset.name,
+                    parseFloat(active.dataset.lat),
+                    parseFloat(active.dataset.lon)
+                );
+            } else {
+                search();
+            }
+        }
+        if (e.key === 'Escape' || e.key === 'Tab') {
+            hideSuggestions();
+        }
 
         /* Arrow-key navigation */
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault();
             navigateSuggestions(e.key === 'ArrowDown' ? 1 : -1);
+        }
+    });
+
+    /* Auto-filter when category dropdown changes */
+    category.addEventListener('change', () => {
+        if (selectedCoords || currentOrigin) {
+            search();
         }
     });
 
@@ -348,6 +435,7 @@ function categoryIconFor(type) {
 
 function renderResults(data) {
     clearMap();
+    currentOrigin = { lat: data.lat, lon: data.lon };
 
     const radiusKm = parseFloat(document.getElementById('radius').value);
 
@@ -381,6 +469,7 @@ function renderResults(data) {
 
     if (data.results.length === 0) {
         list.innerHTML = emptyHTML('No services found. Try a larger radius or different category.');
+        if (map) map.invalidateSize();
         return;
     }
 
@@ -406,7 +495,7 @@ function renderResults(data) {
         marker.bindPopup(buildPopupHTML(place, cfg), {
             closeButton: false,
             offset:      [0, -16],
-            maxWidth:    250,
+            maxWidth:    260,
             className:   'proxifind-popup',
         });
 
@@ -416,6 +505,9 @@ function renderResults(data) {
         card.addEventListener('click', () => selectPlace(place, marker, card));
         list.appendChild(card);
     });
+
+    // Invalidate map size after rendering to ensure complete tile coverage
+    setTimeout(() => { if (map) map.invalidateSize(); }, 200);
 }
 
 
@@ -449,11 +541,29 @@ function buildPlaceMarker(place, cfg) {
 }
 
 function buildPopupHTML(place, cfg) {
+    const gmapsUrl = currentOrigin
+        ? `https://www.google.com/maps/dir/?api=1&origin=${currentOrigin.lat},${currentOrigin.lon}&destination=${place.lat},${place.lon}`
+        : `https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lon}`;
+
     return `<div class="popup-card">
-        <div class="popup-icon" style="background:${cfg.color}20;color:${cfg.color}">${cfg.emoji}</div>
-        <div class="popup-body">
-            <strong class="popup-name">${escHTML(place.name)}</strong>
-            <span class="popup-meta">${capitalize(place.type)} · <b>${place.distance} km</b></span>
+        <div class="popup-header">
+            <div class="popup-icon" style="background:${cfg.color}20;color:${cfg.color}">${cfg.emoji}</div>
+            <div class="popup-body">
+                <strong class="popup-name">${escHTML(place.name)}</strong>
+                <span class="popup-meta">${capitalize(place.type)} · <b>${place.distance} km</b></span>
+            </div>
+        </div>
+        <div class="popup-actions">
+            <button class="popup-btn-route" onclick="event.stopPropagation(); drawRoute(${place.lat}, ${place.lon}, '${escAttr(place.name)}')">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                    <polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>
+                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+                </svg>
+                Directions
+            </button>
+            <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" class="popup-btn-external" title="Open in Google Maps">
+                Maps ↗
+            </a>
         </div>
     </div>`;
 }
@@ -468,9 +578,148 @@ function buildCard(place, cfg, i) {
             <div class="card-name">${escHTML(place.name)}</div>
             <div class="card-type">${capitalize(place.type)}</div>
         </div>
-        <span class="dist-badge">${place.distance} km</span>
+        <div class="card-right">
+            <span class="dist-badge">${place.distance} km</span>
+            <button class="card-btn-route" title="Directions" onclick="event.stopPropagation(); drawRoute(${place.lat}, ${place.lon}, '${escAttr(place.name)}')">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                    <polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>
+                </svg>
+            </button>
+        </div>
     `;
     return card;
+}
+
+
+/* ════════════════════════════════════════
+   DIRECTIONS & ROUTING
+════════════════════════════════════════ */
+
+function drawRoute(destLat, destLon, destName) {
+    if (!currentOrigin) {
+        showToast('Please search for a location first.', 'warning');
+        return;
+    }
+
+    clearRoute();
+
+    const clearBtn = document.getElementById('tb-clear-route');
+    if (clearBtn) clearBtn.style.display = 'grid';
+
+    showToast(`Calculating route to ${destName}…`, 'info');
+
+    // Attempt routing with Leaflet Routing Machine
+    if (typeof L.Routing !== 'undefined' && L.Routing.control) {
+        try {
+            activeRoutingControl = L.Routing.control({
+                waypoints: [
+                    L.latLng(currentOrigin.lat, currentOrigin.lon),
+                    L.latLng(destLat, destLon),
+                ],
+                routeWhileDragging: false,
+                addWaypoints: false,
+                show: true,
+                collapsible: true,
+                lineOptions: {
+                    styles: [
+                        { color: '#0057FF', opacity: 0.85, weight: 5 },
+                        { color: '#ffffff', opacity: 0.4, weight: 2, dashArray: '5, 8' },
+                    ],
+                },
+                createMarker: () => null,
+            }).addTo(map);
+
+            activeRoutingControl.on('routesfound', (e) => {
+                const route = e.routes[0];
+                const km = (route.summary.totalDistance / 1000).toFixed(1);
+                const mins = Math.round(route.summary.totalTime / 60);
+                showToast(`Route: ${km} km · ~${mins} mins`, 'success');
+            });
+
+            activeRoutingControl.on('routingerror', () => {
+                fallbackDirectRoute(currentOrigin, { lat: destLat, lon: destLon }, destName);
+            });
+
+            return;
+        } catch (err) {
+            console.warn('Routing control error:', err);
+        }
+    }
+
+    fallbackDirectRoute(currentOrigin, { lat: destLat, lon: destLon }, destName);
+}
+
+function fallbackDirectRoute(origin, dest, destName) {
+    if (activeRoutingControl) {
+        map.removeControl(activeRoutingControl);
+        activeRoutingControl = null;
+    }
+
+    activeRouteLine = L.polyline([[origin.lat, origin.lon], [dest.lat, dest.lon]], {
+        color:     '#f59e0b',
+        weight:    3.5,
+        dashArray: '6, 8',
+        opacity:   0.9,
+    }).addTo(map);
+
+    const dist = calculateHaversine(origin.lat, origin.lon, dest.lat, dest.lon);
+
+    // Bind explanatory popup to the straight line
+    activeRouteLine.bindPopup(`
+        <div class="popup-card">
+            <div class="popup-header">
+                <div class="popup-icon" style="background:rgba(245,158,11,0.15);color:#f59e0b;">⚠️</div>
+                <div class="popup-body">
+                    <strong class="popup-name">Approximate Straight-Line Path</strong>
+                    <span class="popup-meta">Direct distance: <b>${dist} km</b></span>
+                </div>
+            </div>
+            <p style="margin:4px 0 0 0;font-size:0.75rem;color:var(--text-2);line-height:1.35;">
+                Road routing is unavailable. Actual driving route, distance, and travel time will vary.
+            </p>
+            <div class="popup-actions" style="margin-top:6px;">
+                <a href="https://www.google.com/maps/dir/?api=1&origin=${origin.lat},${origin.lon}&destination=${dest.lat},${dest.lon}"
+                   target="_blank" rel="noopener noreferrer" class="popup-btn-external" style="width:100%;text-align:center;">
+                    Open in Google Maps ↗
+                </a>
+            </div>
+        </div>
+    `, { offset: [0, -5] });
+
+    map.fitBounds(activeRouteLine.getBounds().pad(0.25), { duration: 0.8 });
+    showToast(`Approximate straight-line distance: ~${dist} km (Road directions unavailable)`, 'warning');
+}
+
+function clearRoute() {
+    if (activeRoutingControl) {
+        map.removeControl(activeRoutingControl);
+        activeRoutingControl = null;
+    }
+    if (activeRouteLine) {
+        map.removeLayer(activeRouteLine);
+        activeRouteLine = null;
+    }
+    const clearBtn = document.getElementById('tb-clear-route');
+    if (clearBtn) clearBtn.style.display = 'none';
+}
+
+function recenterMap() {
+    if (currentOrigin) {
+        map.flyTo([currentOrigin.lat, currentOrigin.lon], 14, { duration: 0.8 });
+    } else {
+        fitAllMarkers();
+    }
+}
+
+function calculateHaversine(lat1, lon1, lat2, lon2) {
+    const R = 6371;
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLon = (lon2 - lon1) * Math.PI / 180;
+    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+              Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+              Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return (R * c).toFixed(2);
 }
 
 
@@ -510,11 +759,16 @@ function getLocation() {
         showToast('Geolocation is not supported by this browser.', 'error');
         return;
     }
-    showLoader(true, 'Getting your location…');
+    showLoader(true, 'Acquiring GPS location…');
     navigator.geolocation.getCurrentPosition(
         pos => {
             showLoader(false);
-            search({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+            const lat = pos.coords.latitude;
+            const lon = pos.coords.longitude;
+            selectedCoords = { lat, lon };
+            currentOrigin  = { lat, lon };
+            document.getElementById('place').value = '📍 Current Location (GPS)';
+            search({ lat, lon });
         },
         () => {
             showLoader(false);
@@ -546,6 +800,7 @@ function getTheme() {
 ════════════════════════════════════════ */
 
 function clearMap() {
+    clearRoute();
     markers.forEach(({ marker }) => map.removeLayer(marker));
     if (userCircle)   map.removeLayer(userCircle);
     if (centerMarker) map.removeLayer(centerMarker);
@@ -556,19 +811,23 @@ function capitalize(str) {
     return str ? str.charAt(0).toUpperCase() + str.slice(1) : '';
 }
 
-function setResultsEmpty(msg = '') {
+function setResultsEmpty(msg = '', isError = false) {
     document.getElementById('results-header').innerHTML = '';
-    document.getElementById('results-list').innerHTML   = emptyHTML(msg);
+    document.getElementById('results-list').innerHTML   = emptyHTML(msg, isError);
 }
 
-function emptyHTML(msg) {
+function emptyHTML(msg, isError = false) {
     return `<div class="empty-state">
-        <div class="empty-icon">
+        <div class="empty-icon" style="${isError ? 'color:#ef4444;background:rgba(239,68,68,0.1);' : ''}">
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none"
                  stroke="currentColor" stroke-width="1.5">
-                <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
+                ${isError
+                    ? '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>'
+                    : '<circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>'}
             </svg>
-        </div><p>${msg}</p>
+        </div>
+        <p class="empty-msg">${escHTML(msg)}</p>
+        ${isError ? '<button onclick="search()" class="btn-empty-retry">Retry Search</button>' : ''}
     </div>`;
 }
 

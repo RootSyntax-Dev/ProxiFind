@@ -307,3 +307,139 @@
 .leaflet-container { cursor: default !important; }
 .leaflet-grab      { cursor: grab !important; }
 .leaflet-dragging .leaflet-grab { cursor: grabbing !important; }
+
+
+/* ════════════════════════════════════════
+   ROUTING & DIRECTIONS UI
+════════════════════════════════════════ */
+
+/* Popup layout with actions */
+.popup-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+    min-width: 210px;
+}
+
+.popup-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.popup-actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+.popup-btn-route, .popup-btn-external {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 11px;
+    border-radius: 8px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    font-family: 'DM Sans', sans-serif;
+    cursor: pointer;
+    text-decoration: none;
+    transition: all 0.15s ease;
+}
+
+.popup-btn-route {
+    background: var(--accent);
+    color: #ffffff;
+    border: none;
+}
+.popup-btn-route:hover {
+    background: var(--accent-hover);
+    transform: translateY(-1px);
+}
+
+.popup-btn-external {
+    background: var(--surface-2);
+    color: var(--text-2);
+    border: 1px solid var(--border);
+}
+.popup-btn-external:hover {
+    background: var(--accent-dim);
+    color: var(--accent);
+}
+
+/* Card direction button */
+.card-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.card-btn-route {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    display: grid;
+    place-items: center;
+    color: var(--text-2);
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+.card-btn-route:hover {
+    background: var(--accent);
+    color: #ffffff;
+    border-color: var(--accent);
+    transform: scale(1.08);
+}
+
+/* Leaflet Routing Machine overrides */
+.leaflet-routing-container {
+    background: var(--surface) !important;
+    color: var(--text) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 12px !important;
+    box-shadow: var(--shadow-md) !important;
+    font-family: 'DM Sans', sans-serif !important;
+    max-height: 220px;
+    overflow-y: auto;
+    font-size: 0.8rem !important;
+    padding: 10px 14px !important;
+    margin: 12px !important;
+}
+
+.leaflet-routing-alt {
+    max-height: 160px;
+    overflow-y: auto;
+}
+
+.leaflet-routing-alt h2 {
+    font-size: 0.9rem !important;
+    color: var(--accent) !important;
+    font-family: 'Syne', sans-serif !important;
+}
+
+.leaflet-routing-alt h3 {
+    font-size: 0.78rem !important;
+    color: var(--text-2) !important;
+}
+
+.leaflet-routing-alt table {
+    color: var(--text) !important;
+}
+
+.leaflet-routing-alt tr:hover {
+    background: var(--accent-dim) !important;
+}
+
+[data-theme="dark"] .leaflet-routing-container {
+    background: var(--surface) !important;
+    color: var(--text) !important;
+    border-color: var(--border) !important;
+}
+
+[data-theme="dark"] .leaflet-routing-alt table {
+    color: var(--text) !important;
+}

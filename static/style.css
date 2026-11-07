@@ -11,6 +11,7 @@
 
     --bg:           #f5f6fa;
     --surface:      #ffffff;
+    --surface-glass: rgba(255, 255, 255, 0.88);
     --surface-2:    #f0f2f7;
 
     --text:         #0d1117;
@@ -36,6 +37,7 @@
 [data-theme="dark"] {
     --bg:           #0b0f1a;
     --surface:      #131929;
+    --surface-glass: rgba(19, 25, 41, 0.88);
     --surface-2:    #1c2438;
 
     --text:         #edf0f7;
@@ -70,7 +72,9 @@ body {
     position: sticky;
     top: 0;
     z-index: 900;
-    background: var(--surface);
+    background: var(--surface-glass);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
     border-bottom: 1px solid var(--border);
     box-shadow: var(--shadow-sm);
     transition: background var(--transition), box-shadow var(--transition);
@@ -225,7 +229,9 @@ body {
 }
 
 .search-card {
-    background: var(--surface);
+    background: var(--surface-glass);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
     border: 1px solid var(--border);
     border-radius: var(--radius-xl);
     padding: 1.5rem;
@@ -367,7 +373,13 @@ body {
     border-radius: 6px;
     border: 1px solid var(--border);
     z-index: 500;
-    pointer-events: none;
+}
+.map-badge a {
+    color: inherit;
+    text-decoration: none;
+}
+.map-badge a:hover {
+    color: var(--accent);
 }
 
 /* ── Leaflet overrides ── */
@@ -632,7 +644,9 @@ body {
     width: 100%;
     z-index: 1000;
 
-    background: var(--surface);
+    background: var(--surface-glass);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
     border: 1px solid var(--border);
     border-radius: 14px;
     box-shadow: var(--shadow-lg);
@@ -717,4 +731,26 @@ body {
     border-radius: 50%;
     animation: spin 0.7s linear infinite;
     flex-shrink: 0;
+}
+
+/* ── Retry button in empty state ── */
+.btn-empty-retry {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 12px;
+    padding: 8px 18px;
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    font-size: 0.82rem;
+    font-weight: 600;
+    font-family: 'DM Sans', sans-serif;
+    cursor: pointer;
+    transition: background var(--transition), transform var(--transition);
+}
+.btn-empty-retry:hover {
+    background: var(--accent-hover);
+    transform: translateY(-1px);
 }
