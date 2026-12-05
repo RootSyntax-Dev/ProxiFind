@@ -1,187 +1,518 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
-
+<html lang="en" data-theme="dark">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ProxiFind — Intelligent Service Discovery</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link
-        href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=DM+Sans:wght@300;400;500;600&display=swap"
-        rel="stylesheet">
-    <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.css" />
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='map-upgrades.css') }}">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>ProxiFind — Nearby Essential Services</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.ico?v=2" />
+
+  <!-- Prevent theme flash before stylesheet loads -->
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("proxifind-theme");
+        var theme = saved === "light" || saved === "dark" ? saved : "dark";
+        document.documentElement.setAttribute("data-theme", theme);
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "dark");
+      }
+    })();
+  </script>
+
+  <!-- Modern Typography: Plus Jakarta Sans + Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Leaflet CSS -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+
+  <!-- App Styles -->
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
 </head>
-
 <body>
+  <div class="app-shell">
+    <!-- Full-Viewport Interactive Map -->
+    <div id="map" role="region" aria-label="Interactive map of nearby services"></div>
 
-    <!-- ── Navbar ── -->
-    <nav class="navbar" id="navbar">
-        <div class="nav-inner">
-            <a class="logo" href="#">
-                <div class="logo-mark">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-                        <circle cx="12" cy="10" r="4" stroke="currentColor" stroke-width="2" />
-                        <path d="M12 2C7.03 2 3 6.03 3 11c0 6.25 9 13 9 13s9-6.75 9-13c0-4.97-4.03-9-9-9z"
-                            stroke="currentColor" stroke-width="2" fill="none" />
-                    </svg>
-                </div>
-                <span>Proxi<strong>Find</strong></span>
+    <!-- Floating HUD Overlay (Top Glass Bar + Left Results Drawer) -->
+    <div class="hud-overlay">
+      <!-- Sleek Floating Top Glass Bar -->
+      <header class="top-glass-bar" aria-label="Search, location, and category controls">
+        <div class="top-bar-main">
+          <!-- Brand Logo + Title -->
+          <div class="brand">
+            <div class="brand-logo" aria-hidden="true">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36" fill="none">
+                <defs>
+                  <linearGradient id="pf-brand-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#3B82F6"/>
+                    <stop offset="100%" stop-color="#2563EB"/>
+                  </linearGradient>
+                </defs>
+                <rect width="36" height="36" rx="8" fill="url(#pf-brand-grad)"/>
+                <path d="M18 6.5C13.306 6.5 9.5 10.306 9.5 15C9.5 21.15 18 29.5 18 29.5C18 29.5 26.5 21.15 26.5 15C26.5 10.306 22.694 6.5 18 6.5Z" fill="#FFFFFF"/>
+                <circle cx="18" cy="15" r="3.4" fill="#2563EB"/>
+              </svg>
+            </div>
+            <div class="brand-text">
+              <h1 class="brand-title">ProxiFind</h1>
+            </div>
+          </div>
+
+          <!-- Location Search Bar -->
+          <form id="search-form" class="search-form" autocomplete="off">
+            <div class="search-input-wrap">
+              <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+              <input
+                type="text"
+                id="search-input"
+                class="search-input"
+                placeholder="Search city, area, or landmark..."
+                aria-label="Search city, area, or landmark"
+              />
+              <button
+                type="button"
+                id="clear-search-btn"
+                class="clear-btn"
+                aria-label="Clear search"
+                title="Clear search"
+                hidden
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
+              <button type="submit" id="search-btn" class="search-submit-btn">
+                Find
+              </button>
+            </div>
+            <ul id="search-suggestions" class="search-suggestions" role="listbox" hidden></ul>
+          </form>
+
+          <!-- GPS + Radius + Icon-Only Theme Toggle -->
+          <div class="top-bar-actions">
+            <button type="button" id="gps-btn" class="gps-btn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M12 2v3" />
+                <path d="M12 19v3" />
+                <path d="M2 12h3" />
+                <path d="M19 12h3" />
+                <circle cx="12" cy="12" r="7" stroke-opacity="0.45" />
+              </svg>
+              <span>Use My GPS</span>
+            </button>
+
+            <div class="radius-selector" role="group" aria-label="Search radius">
+              <button type="button" class="radius-btn" data-radius="1000">1km</button>
+              <button type="button" class="radius-btn active" data-radius="3000" aria-pressed="true">3km</button>
+              <button type="button" class="radius-btn" data-radius="5000">5km</button>
+              <button type="button" class="radius-btn" data-radius="10000">10km</button>
+            </div>
+
+            <button
+              type="button"
+              id="theme-toggle"
+              class="theme-toggle"
+              aria-label="Toggle light or dark theme"
+              title="Toggle light or dark theme"
+            >
+              <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2" />
+                <path d="M12 20v2" />
+                <path d="m4.93 4.93 1.41 1.41" />
+                <path d="m17.66 17.66 1.41 1.41" />
+                <path d="M2 12h2" />
+                <path d="M20 12h2" />
+                <path d="m6.34 17.66-1.41 1.41" />
+                <path d="m19.07 4.93-1.41 1.41" />
+              </svg>
+              <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Horizontal Scrollable Category Pills -->
+        <nav class="category-bar" aria-label="Service categories">
+          <div class="category-bar-wrapper" id="category-bar-wrapper">
+            <button
+              type="button"
+              id="cat-scroll-left"
+              class="category-scroll-btn is-left"
+              aria-label="Scroll categories left"
+              title="Scroll categories left"
+              hidden
+            >
+              &#8249;
+            </button>
+
+            <div class="category-pills" id="category-pills" role="group">
+            <button type="button" class="category-pill active" data-category="all" aria-pressed="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                <rect x="14" y="14" width="7" height="7" rx="1.5" />
+              </svg>
+              <span>All</span>
+            </button>
+
+            <button type="button" class="category-pill" data-category="hospital">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 6v4" />
+                <path d="M14 8h-4" />
+                <path d="M14 18v-4h-4v4" />
+                <path d="M18 12h2a2 2 0 0 1 2 2v6H2v-6a2 2 0 0 1 2-2h2" />
+                <path d="M18 20V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16" />
+              </svg>
+              <span>Hospital</span>
+            </button>
+
+            <button type="button" class="category-pill" data-category="pharmacy">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z" />
+                <path d="m8.5 8.5 7 7" />
+              </svg>
+              <span>Pharmacy</span>
+            </button>
+
+            <button type="button" class="category-pill" data-category="bank/atm">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="3" x2="21" y1="22" y2="22" />
+                <line x1="6" x2="6" y1="18" y2="11" />
+                <line x1="10" x2="10" y1="18" y2="11" />
+                <line x1="14" x2="14" y1="18" y2="11" />
+                <line x1="18" x2="18" y1="18" y2="11" />
+                <polygon points="12 2 20 7 4 7" />
+              </svg>
+              <span>Bank / ATM</span>
+            </button>
+
+            <button type="button" class="category-pill" data-category="fuel">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="3" x2="15" y1="22" y2="22" />
+                <line x1="4" x2="14" y1="9" y2="9" />
+                <path d="M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18" />
+                <path d="M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 2 2a2 2 0 0 0 2-2V9.83a2 2 0 0 0-.59-1.42L18 5" />
+              </svg>
+              <span>Fuel</span>
+            </button>
+
+            <button type="button" class="category-pill" data-category="cafe/restaurant">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M10 2v2" />
+                <path d="M14 2v2" />
+                <path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1" />
+                <path d="M6 2v2" />
+              </svg>
+              <span>Cafe &amp; Dining</span>
+            </button>
+
+            <button type="button" class="category-pill" data-category="police">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+              </svg>
+              <span>Police</span>
+            </button>
+
+            <button type="button" class="category-pill" data-category="supermarket">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="8" cy="21" r="1" />
+                <circle cx="19" cy="21" r="1" />
+                <path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12" />
+              </svg>
+              <span>Supermarket</span>
+            </button>
+
+            <button type="button" class="category-pill" data-category="transit">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="4" y="3" width="16" height="14" rx="3" />
+                <path d="M4 11h16" />
+                <path d="M12 3v8" />
+                <path d="m8 17-2 4" />
+                <path d="m16 17 2 4" />
+                <circle cx="8.5" cy="14" r="1" />
+                <circle cx="15.5" cy="14" r="1" />
+              </svg>
+              <span>Metro / Bus Stop</span>
+            </button>
+
+            <button type="button" class="category-pill" data-category="gym">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m6.5 6.5 11 11" />
+                <path d="m21 21-1-1" />
+                <path d="m3 3 1 1" />
+                <path d="m18 22 4-4" />
+                <path d="m2 6 4-4" />
+                <path d="m3 10 7-7" />
+                <path d="m14 21 7-7" />
+              </svg>
+              <span>Gym &amp; Fitness</span>
+            </button>
+
+            <button type="button" class="category-pill" data-category="hotel">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 4v16" />
+                <path d="M2 8h18a2 2 0 0 1 2 2v10" />
+                <path d="M2 17h20" />
+                <path d="M6 8v9" />
+              </svg>
+              <span>Hotel / Stay</span>
+            </button>
+
+            <button type="button" class="category-pill" data-category="ev_charging">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+              </svg>
+              <span>EV Charging</span>
+            </button>
+
+            <button type="button" class="category-pill" data-category="park">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22v-7" />
+                <path d="M8 15h8l-4-6-4 6Z" />
+                <path d="M9 10h6l-3-5-3 5Z" />
+              </svg>
+              <span>Park</span>
+            </button>
+
+            <button type="button" class="category-pill" data-category="education">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
+                <path d="M6 12v5c3 3 9 3 12 0v-5" />
+              </svg>
+              <span>School / College</span>
+            </button>
+
+            <button type="button" class="category-pill" data-category="parking">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect width="18" height="18" x="3" y="3" rx="3" />
+                <path d="M9 17V7h4a3 3 0 0 1 0 6H9" />
+              </svg>
+              <span>Parking</span>
+            </button>
+            </div>
+
+            <button
+              type="button"
+              id="cat-scroll-right"
+              class="category-scroll-btn is-right"
+              aria-label="Scroll categories right"
+              title="Scroll categories right"
+              hidden
+            >
+              &#8250;
+            </button>
+          </div>
+        </nav>
+      </header>
+
+      <!-- Compact Floating Results Drawer on Left (Bottom Drawer on Mobile) -->
+      <aside id="sidebar" class="results-drawer" aria-label="Nearby service results">
+        <button
+          type="button"
+          id="drawer-handle"
+          class="drawer-handle"
+          aria-label="Toggle results drawer"
+          aria-expanded="true"
+        >
+          <span class="drawer-handle-bar" aria-hidden="true"></span>
+        </button>
+
+        <div class="results-meta" id="results-meta">
+          <span id="status-text" class="status-text">Search a location or tap GPS</span>
+          <span id="results-count" class="results-count" hidden>0 found</span>
+        </div>
+
+        <!-- Quick Keyword Filter Inside Results Drawer -->
+        <div class="drawer-filter" id="drawer-filter">
+          <div class="drawer-filter-wrap">
+            <svg class="drawer-filter-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+            </svg>
+            <input
+              type="text"
+              id="results-filter-input"
+              class="results-filter-input"
+              placeholder="Filter loaded places by name..."
+              aria-label="Filter loaded places by name"
+            />
+            <button
+              type="button"
+              id="clear-filter-btn"
+              class="clear-btn"
+              aria-label="Clear filter"
+              title="Clear filter"
+              hidden
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 6 6 18" />
+                <path d="m6 6 12 12" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Navigation Guide Card (#route-panel) -->
+        <section id="route-panel" class="route-panel" aria-label="Turn-by-turn navigation guide" hidden>
+          <div class="route-panel-header">
+            <div class="route-title-wrap">
+              <span class="route-kicker">Navigation Guide</span>
+              <h2 id="route-dest-name" class="route-dest-name">Destination</h2>
+            </div>
+            <button
+              type="button"
+              id="live-tracking-btn"
+              class="live-tracking-btn"
+              aria-pressed="false"
+            >
+              <span class="live-dot" aria-hidden="true"></span>
+              <span id="live-tracking-label">Start Live Tracking</span>
+            </button>
+          </div>
+
+          <div class="route-summary">
+            <span id="route-distance" class="route-stat">—</span>
+            <span id="route-duration" class="route-stat">—</span>
+          </div>
+
+          <ol id="route-steps" class="route-steps"></ol>
+
+          <div class="route-footer">
+            <a
+              id="route-gmaps-link"
+              class="route-gmaps-link"
+              href="#"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                <polyline points="15 3 21 3 21 9" />
+                <line x1="10" x2="21" y1="14" y2="3" />
+              </svg>
+              <span>Open in Google Maps</span>
             </a>
-            <div class="nav-actions">
-                <button id="theme-toggle" class="theme-btn" aria-label="Toggle theme">
-                    <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="2">
-                        <circle cx="12" cy="12" r="5" />
-                        <line x1="12" y1="1" x2="12" y2="3" />
-                        <line x1="12" y1="21" x2="12" y2="23" />
-                        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
-                        <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
-                        <line x1="1" y1="12" x2="3" y2="12" />
-                        <line x1="21" y1="12" x2="23" y2="12" />
-                        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
-                        <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
-                    </svg>
-                    <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="2">
-                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-                    </svg>
-                </button>
+            <button type="button" id="clear-route-btn" class="clear-route-btn">
+              End Route
+            </button>
+          </div>
+        </section>
+
+        <!-- Scrollable Results Area -->
+        <div class="results-scroll" id="results-scroll">
+          <!-- Skeleton Loading Shimmer Cards -->
+          <div id="skeleton-loader" class="skeleton-list" aria-hidden="true" hidden>
+            <div class="skeleton-card">
+              <div class="skeleton-row">
+                <div class="skeleton-line skeleton-title"></div>
+                <div class="skeleton-pill"></div>
+              </div>
+              <div class="skeleton-line skeleton-sub"></div>
+              <div class="skeleton-line skeleton-meta"></div>
+              <div class="skeleton-btn"></div>
             </div>
+            <div class="skeleton-card">
+              <div class="skeleton-row">
+                <div class="skeleton-line skeleton-title"></div>
+                <div class="skeleton-pill"></div>
+              </div>
+              <div class="skeleton-line skeleton-sub"></div>
+              <div class="skeleton-line skeleton-meta"></div>
+              <div class="skeleton-btn"></div>
+            </div>
+            <div class="skeleton-card">
+              <div class="skeleton-row">
+                <div class="skeleton-line skeleton-title"></div>
+                <div class="skeleton-pill"></div>
+              </div>
+              <div class="skeleton-line skeleton-sub"></div>
+              <div class="skeleton-line skeleton-meta"></div>
+              <div class="skeleton-btn"></div>
+            </div>
+          </div>
+
+          <!-- Results Container -->
+          <div id="results-list" class="results-list" aria-live="polite">
+            <div class="empty-state" id="empty-state">
+              <div class="empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+                  <circle cx="12" cy="10" r="3" />
+                </svg>
+              </div>
+              <h2 class="empty-title">Ready to explore nearby</h2>
+              <p class="empty-desc">
+                Search any city or neighborhood in the bar above, or tap <strong>Use My GPS</strong> to find essential services around you.
+              </p>
+            </div>
+          </div>
         </div>
-    </nav>
-
-    <main class="app-root">
-
-        <!-- ── Hero ── -->
-        <section class="hero">
-            <div class="hero-inner">
-                <h1 class="hero-title">
-                    Find what's <em>near you,</em> instantly.
-                </h1>
-            </div>
-        </section>
-
-        <!-- ── Search Panel ── -->
-        <section class="search-panel">
-            <div class="search-card">
-                <div class="search-row">
-                    <div class="field field--main">
-                        <label for="place">
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                stroke-width="2">
-                                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-                                <circle cx="12" cy="10" r="3" />
-                            </svg>
-                            Location
-                        </label>
-                        <div class="autocomplete-wrap">
-                            <input type="text" id="place" placeholder="City, neighborhood, landmark…" autocomplete="off">
-                            <div id="suggestions"></div>
-                        </div>
-                    </div>
-                    <div class="field field--category">
-                        <label>
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                stroke-width="2">
-                                <path d="M4 6h16M4 12h16M4 18h16" />
-                            </svg>
-                            Category
-                        </label>
-                        <div class="select-wrap">
-                            <select id="category">
-                                <option value="All">All Services</option>
-                                <option value="restaurant">🍽 Dining</option>
-                                <option value="hospital">🏥 Health</option>
-                                <option value="atm">💳 Finance</option>
-                                <option value="gym">💪 Fitness</option>
-                                <option value="pharmacy">💊 Pharmacy</option>
-                                <option value="school">🎓 Education</option>
-                                <option value="cafe">☕ Café</option>
-                                <option value="bank">🏦 Banking</option>
-                            </select>
-                            <svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none"
-                                stroke="currentColor" stroke-width="2">
-                                <polyline points="6 9 12 15 18 9" />
-                            </svg>
-                        </div>
-                    </div>
-                    <div class="field field--radius">
-                        <label>
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                stroke-width="2">
-                                <circle cx="12" cy="12" r="10" />
-                                <path d="M12 8v4l3 3" />
-                            </svg>
-                            Radius
-                        </label>
-                        <div class="radius-input">
-                            <input type="number" id="radius" value="2" min="1" max="20">
-                            <span class="unit-tag">km</span>
-                        </div>
-                    </div>
-                </div>
-                <div class="search-actions">
-                    <button onclick="search()" class="btn-search" id="search-btn">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                            stroke-width="2.5">
-                            <circle cx="11" cy="11" r="8" />
-                            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                        </svg>
-                        Search
-                    </button>
-                    <button onclick="getLocation()" class="btn-gps">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                            stroke-width="2">
-                            <circle cx="12" cy="12" r="3" />
-                            <path d="M12 1v3M12 20v3M1 12h3M20 12h3" />
-                            <path d="M12 5a7 7 0 1 0 7 7" />
-                        </svg>
-                        Use GPS
-                    </button>
-                </div>
-            </div>
-        </section>
-
-        <!-- ── Map + Results ── -->
-        <section class="workspace">
-            <div class="map-pane">
-                <div id="map"></div>
-                <div class="map-badge"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></div>
-            </div>
-            <div class="results-pane" id="results-pane">
-                <div class="results-head" id="results-header">
-                    <div class="empty-state">
-                        <div class="empty-icon">
-                            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                stroke-width="1.5">
-                                <circle cx="11" cy="11" r="8" />
-                                <path d="M21 21l-4.35-4.35" />
-                            </svg>
-                        </div>
-                        <p>Search to explore nearby services</p>
-                    </div>
-                </div>
-                <div id="results-list"></div>
-            </div>
-        </section>
-
-    </main>
-
-    <!-- Loading Overlay -->
-    <div class="loading-overlay" id="loading-overlay">
-        <div class="loader-card">
-            <div class="spinner"></div>
-            <p id="loader-text">Searching nearby…</p>
-        </div>
+      </aside>
     </div>
+  </div>
 
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.min.js"></script>
-    <script src="{{ url_for('static', filename='script.js') }}"></script>
+  <!-- Result Card Template -->
+  <template id="result-card-template">
+    <article class="result-card">
+      <div class="result-card-header">
+        <div class="result-title-group">
+          <h3 class="result-name"></h3>
+          <span class="result-category-tag"></span>
+        </div>
+        <span class="distance-badge"></span>
+      </div>
+      <p class="result-address"></p>
+      <div class="result-meta-row">
+        <span class="result-hours" hidden></span>
+        <span class="result-phone" hidden></span>
+      </div>
+      <div class="result-card-actions">
+        <button type="button" class="guide-route-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="3 11 22 2 13 21 11 13 3 11" />
+          </svg>
+          <span>Guide Route</span>
+        </button>
+        <a
+          class="gmaps-btn"
+          href="#"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+            <polyline points="15 3 21 3 21 9" />
+            <line x1="10" x2="21" y1="14" y2="3" />
+          </svg>
+          <span>Google Maps</span>
+        </a>
+      </div>
+    </article>
+  </template>
+
+  <!-- Leaflet JS -->
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    crossorigin=""
+  ></script>
+
+  <!-- App Logic -->
+  <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
 </body>
-
 </html>

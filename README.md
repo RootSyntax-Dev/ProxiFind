@@ -1,104 +1,73 @@
-# 📍 India Service Finder (Proximity-Based Search)
+# ProxiFind
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white" />
-  <img src="https://img.shields.io/badge/Flask-000000?style=for-the-badge&logo=flask&logoColor=white" />
-  <img src="https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black" />
-  <img src="https://img.shields.io/badge/Leaflet-199900?style=for-the-badge&logo=leaflet&logoColor=white" />
-</p>
+A full-stack, mobile-responsive proximity search and turn-by-turn routing web application built with **Flask**, **Leaflet.js**, **OpenStreetMap Overpass API**, **Nominatim**, and **OSRM**.
 
-A professional **Full-Stack Web Application** designed to help users locate essential services like Hospitals, ATMs, and Restaurants across India. Built with real-time routing and a sleek Glassmorphism UI.
+## Features
 
+- **Frosted Glassmorphism Dual-Theme UI**: Full-viewport (`100vh`) Leaflet map overlaid with a floating glass sidebar on desktop and a collapsible bottom drawer on mobile, featuring an icon-only Sun/Moon toggle persisted in `localStorage`.
+- **Dynamic Map Tiles**: Automatically switches between **CartoDB Dark Matter** in Dark Mode and **CartoDB Voyager** in Light Mode.
+- **GPS & Manual City Search**: Auto-detects user coordinates via `navigator.geolocation` (with a pulsing user marker) and supports manual city/area search + autocomplete via **OpenStreetMap Nominatim**.
+- **Resilient Overpass Backend**: `/api/nearby` queries a 3-mirror OpenStreetMap Overpass API fallback list (`overpass-api.de`, `overpass.kumi.systems`, `maps.mail.ru`) with an 8-second per-mirror timeout and a thread-safe 5-minute in-memory cache, sorted ascending by Haversine distance (`km`).
+- **7 Essential Categories & Radius Filters**: Filter `hospital`, `pharmacy`, `bank/atm`, `fuel`, `cafe/restaurant`, `police`, and `supermarket` across `1km`, `3km`, `5km`, and `10km` radii.
+- **Turn-by-Turn OSRM Routing**: Clicking **Get Directions** on any result card or map marker popup draws a glowing route polyline via OSRM and displays distance, ETA, step-by-step instructions, a **Clear Route** control, and an **Open in Google Maps** fallback link.
 
-## ✨ Key Features
-
-* 🌍 **Global India Search:** Accurate location finding using Photon & Geopy API.
-* 🛣️ **Live Directions:** Visual turn-by-turn paths using Leaflet Routing Machine.
-* 🎯 **Smart Filtering:** Categorized results sorted by distance (Haversine Formula).
-* 🎨 **Modern UI:** Responsive Glassmorphism design with Dark/Light mode support.
-
-
-## 📸 UI Dashboards & Screenshots
-
-A visual overview of the Proximity Service Finder across different devices and themes.
-
-### 📱 Mobile Dashboard (Light & Dark Mode)
-| **Bangaluru (Dark)** | **Bangaluru (Light)** | **Marine Drive (Light)** |
-| :---: | :---: | :---: |
-| <img src="Output-images/Mobile-Dashboard/Bangaluru-Dark.png" width="220"> | <img src="Output-images/Mobile-Dashboard/Bangaluru-Light.png" width="220"> | <img src="Output-images/Mobile-Dashboard/Marine-Drive-Light.png" width="220"> |
-
-| **GPS Tracking (Dark)** | **GPS Tracking (Light)** | **Places Card** |
-| :---: | :---: | :---: |
-| <img src="Output-images/Mobile-Dashboard/GPS-Location-Dark.png" width="220"> | <img src="Output-images/Mobile-Dashboard/GPS-Location-Light.png" width="220"> | <img src="Output-images/Mobile-Dashboard/Places-Card-Light.png" width="220"> |
-
-
-### 💻 Desktop Dashboard
-| **Bhopal Junction (Dark Theme)** | **Indore Airport (Light Theme)** |
-| :---: | :---: |
-| ![PC Dark](Output-images/PC-Dashboard/Bhopal-junction-Dark.png) | ![PC Light](Output-images/PC-Dashboard/Indore-airport-Light.png) |
-
-| **Categories & Filtering** | **Detailed Places View** |
-| :---: | :---: |
-| ![Categories](Output-images/PC-Dashboard/Categories-Filter.png) | ![Places](Output-images/PC-Dashboard/Places-Card.png) |
-
-
-### 🗺️ Location-Specific Previews
-| **Marine Drive (Dark)** | **Indore Airport (Dark)** |
-| :---: | :---: |
-| ![Marine Dark](Output-images/PC-Dashboard/Marine-Drive-Dark.png) | ![Indore Dark](Output-images/PC-Dashboard/Indore-airport-Dark.png) |
-
-
-## 🛠️ Tech Stack
-
-- **Backend:** `Python` (Flask)
-- **Frontend:** `HTML5`, `CSS3` (Glassmorphism), `JavaScript` (ES6)
-- **Maps & Location:** `Leaflet.js`, `OpenStreetMap`, `Overpass API`
-- **Mathematics:** `Haversine Formula` for distance calculation.
-
-
-## 📂 Project Structure
+## Project Structure
 
 ```text
-PROXIMITY-SERVICE-FINDER/
-├── app.py                 
-├── main.py                
-├── requirements.txt       
-├── Output-images/         
-│   ├── Mobile-Dashboard/   
-│   └── PC-Dashboard/       
-├── static/              
-│   ├── style.css
-│   └── script.js
-└── templates/              
-    └── index.html
-````
-## ⚙️ How to Run
+ProxiFind/
+├── app.py                  # Flask backend, Overpass 3-mirror fallback, 5-min cache, Haversine sorting
+├── requirements.txt        # flask, gunicorn, requests, python-dotenv
+├── templates/
+│   └── index.html          # Full-viewport glassmorphism UI & Leaflet shell
+├── static/
+│   ├── css/
+│   │   └── style.css       # Dual-theme CSS variables, shimmer skeletons, responsive drawer
+│   └── js/
+│       └── app.js          # Leaflet map, tile switching, Nominatim search, OSRM routing
+├── .gitignore
+└── README.md
+```
+
+## API Endpoints
+
+| Endpoint | Method | Description |
+| :--- | :--- | :--- |
+| `/` | `GET` | Serves `templates/index.html` |
+| `/api/health` | `GET` | Returns `{"status": "ok"}` |
+| `/favicon.ico` | `GET` | Serves the inline SVG radar-pin favicon |
+| `/api/nearby` | `GET` / `POST` | Accepts `lat`, `lon`, `category`, and `radius` (meters); returns places sorted by Haversine distance (`km`) |
+
+## Local Setup
+
 1. **Clone the repository:**
    ```bash
-   git clone [https://github.com/RootSyntax-Dev/ProxiFind.git](https://github.com/RootSyntax-Dev/ProxiFind.git)
+   git clone https://github.com/RootSyntax-Dev/ProxiFind.git
+   cd ProxiFind
    ```
 
-2. **Install dependencies:**
+2. **Create and activate a virtual environment:**
+   ```bash
+   python -m venv .venv
+   # Windows PowerShell:
+   .\.venv\Scripts\Activate.ps1
+   # macOS / Linux:
+   source .venv/bin/activate
+   ```
+
+3. **Install dependencies:**
    ```bash
    pip install -r requirements.txt
    ```
 
-3. **Run the application:**
+4. **Run the development server:**
    ```bash
    python app.py
+   ```
+   Open `http://localhost:5000` in your browser.
 
-## 👤 Author
+## Deployment (Render)
 
-**Vinay Shah**
-* 🎓 **Final Year B.Tech Student (CSE-AIML)**
-* 💻 **Passionate Developer & AI Enthusiast**
-* 🌐 **GitHub:** [@RootSyntax-Dev](https://github.com/RootSyntax-Dev)
+`app.py` binds to `0.0.0.0` and `int(os.getenv("PORT", 5000))` and exposes `app` at module level:
 
-<p align="center">
-  <br>
-  <a href="https://www.linkedin.com/in/vinay-py-dev/">
-    <img src="https://img.shields.io/badge/LinkedIn-0077B5?style=for-the-badge&logo=linkedin&logoColor=white" alt="LinkedIn" />
-  </a>
-  <br><br>
-  Developed with ❤️ by <b>RootSyntax-Dev</b>
-</p>
+- **Build Command:** `pip install -r requirements.txt`
+- **Start Command:** `gunicorn app:app`
