@@ -98,3 +98,7 @@ ProxiFind/
 | `GET` | `/` | Serves `templates/index.html` for the interactive map interface. |
 | `GET` | `/api/health` | Returns `{"status": "ok"}` (`200`) for Render health checks. |
 | `GET` / `POST` | `/api/nearby` | Accepts `lat`, `lon`, `category`, and `radius` (meters) and returns nearby places sorted by Haversine distance (`km`). |
+
+---
+
+<p align="center">Developed with ❤️ by <strong>RootSyntax-Dev</strong></p>
